@@ -95,6 +95,12 @@ and this project aims to adhere to [Semantic Versioning](https://semver.org/spec
 
 ### Fixed
 
+- **The Hosts search hint stays readable on narrow screens (#2181).** On a 390 px viewport, the single
+  long placeholder on the Hosts search input clipped mid-word and hid OS and cloud instance search.
+  The input now keeps the `"Search hosts"` accessible name with a short `"Search hosts"` placeholder
+  and wraps its supported-field guidance (`host, machine ID, agent, OS, and cloud instance`) in
+  visible help text associated via `aria-describedby`, without changing search matching.
+
 - **Fleet correlation docs explain how timeline references count toward the incident limit (#2138).**
   The configuration reference and the Go configuration comment described
   `SYNAPSE_FLEET_CORRELATION_MAX_PER_INCIDENT` as a detection count, but the correlator shares one
