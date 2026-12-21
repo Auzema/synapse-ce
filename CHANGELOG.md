@@ -9,6 +9,23 @@ and this project aims to adhere to [Semantic Versioning](https://semver.org/spec
 
 ### Added
 
+- **The console names the Helm charts and Kustomize overlays a scan did not render.** A scan that left a
+  chart or overlay unrendered reported partial `iac` coverage with a count and a reason, but not which input
+  it was. The stored result now lists up to 200 inputs in `iac_unprocessed_inputs`. Each entry gives the
+  directory, kind, reason recorded at scan time, and an `image_filesystem` scope for inputs inside a container
+  image. The scan panel shows the list and each engine's counts, so an incomplete scan with no findings
+  reads differently from a complete one. The CLI prints up to 20 names and includes the full stored list
+  in `--json`. At 200 stored names, the panel and CLI show `200+`. The `unrendered_charts` count can
+  include Helm charts beyond the list. The `files_unscanned` count combines unrendered overlays with other
+  inputs, such as skipped Terraform files. Both displays report exact totals only when a single `iac`
+  outcome accounts for every named chart and `files_unscanned` equals the number of named overlays.
+  Otherwise they show a lower bound. For example, 200 named overlays and 230 unscanned files mean at
+  least 200 overlays went unrendered. The result also carries `scan_id`, its sealed evidence link, and the
+  panel shows the names beside a job only when that job produced the stored result. A
+  stored result keeps the coverage of the run that produced it after a renderer is installed or removed.
+  A Helm refusal the scanner does not recognise is stored as a fixed sentence, so helm's own text, which can
+  name the checkout path, never reaches the reason. A chart or overlay at the scan root is named `.`.
+
 - **The offline AI-triage evaluation scores evidence citations against a frozen rubric.** A golden
   dataset case can carry `required_evidence` and `relevant_evidence`, the evidence IDs a reviewer fixes
   before scoring. Each scored result gets a `citation` record that sorts every cited ID into invalid,
@@ -95,11 +112,68 @@ and this project aims to adhere to [Semantic Versioning](https://semver.org/spec
 
 ### Fixed
 
+- **The `iac` engine outcome keeps its unrendered chart count when overlays were also left unrendered.** A scan
+  that left both a Helm chart and a Kustomize overlay unrendered recorded `files_unscanned` and dropped
+  `unrendered_charts`, because the second outcome update replaced the first one's counts. The outcome now
+  carries both, so its counts agree with the inputs the result names.
+
+- **Encoded secrets in git history collapse to one finding per credential (#2057).** The secret
+  decode pass, which finds a credential wrapped in base64 or hex, left the finding's fingerprint
+  empty. The finding layer groups history sightings by that fingerprint, so the same encoded
+  credential committed in several places came out as one finding per sighting. The decode pass now
+  fingerprints the decoded value with the same one-way digest as a plain match: every history copy
+  of one credential becomes one finding, and an encoded copy shares an identity with a plain copy.
+  The fingerprint stays out of reports and dedup keys. The representative sighting is the earliest
+  by instant rather than by date text, so a sighting dated `2026-01-01T01:00:00+03:00` precedes one
+  dated `2025-12-31T23:00:00Z`, and the earliest date shown is the representative's own.
+
+- **An advisory re-keyed by a later record keeps its ranges, whatever the input order (#1990).** When a
+  GHSA-only advisory was stored first and a later record joined it to a CVE, the materializer rejected the
+  later record as an alias conflict, so its ranges were lost in that order and kept in the reverse one. The
+  merge now retires the GHSA canonical with a withdrawn revision that names its successor and keeps its own
+  history, and the CVE canonical holds both source range sets. Reconciliation handles the retirement first,
+  so occurrences leave the retired id before the successor raises them. A lookup of a stored advisory
+  revision follows an alias only when the requested ID has no history of its own and returns no result
+  if that history exists but lacks the revision. The withdrawn revision is linked to
+  the sync run that delivered the re-keying record, so the run lists it next to the successor's revision,
+  and it stores an empty alias list that the catalog search reads like any other. A record that names two
+  CVEs is still rejected. `sync-advisories` now prints a disposition line for each rejected record with its
+  reason, identities and every range set it carried, and its summary ends with `status: complete` or
+  `status: partial`. Online sync samples now include the conflict reason.
+
 - **The Hosts search hint stays readable on narrow screens (#2181).** On a 390 px viewport, the single
   long placeholder on the Hosts search input clipped mid-word and hid OS and cloud instance search.
   The input now keeps the `"Search hosts"` accessible name with a short `"Search hosts"` placeholder
   and wraps its supported-field guidance (`host, machine ID, agent, OS, and cloud instance`) in
   visible help text associated via `aria-describedby`, without changing search matching.
+
+- **A hosted Dart package keeps the SHA-256 its `pubspec.lock` declares (#2134).** The owned SBOM read each
+  hosted package's name, version and registry from `pubspec.lock` but dropped the `sha256` in its
+  description, so a Dart inventory carried no checksum where the Cargo, npm and pnpm inventories did. A
+  hosted package now carries that digest as a `SHA256` checksum, in the native document and in the CycloneDX
+  `hashes`, whether the lockfile quotes the value or not. Only 64 hexadecimal characters count, and the value
+  is stored in lowercase. A missing, short, long, non-hex or base64 value gives no checksum and the package
+  stays in the inventory. A Git, path or SDK record never gets one even if a `sha256` line appears in it, and
+  a value is not carried over from one record to the next. The digest is what the lockfile declares and was
+  not checked against the package archive. Registry, version, scope, Git revision and the root-to-direct
+  links are unchanged. The owned producer is now `ownsbom/0.23.0`, so an SBOM cached under 0.22.0, which has
+  no checksum on any Dart package, is regenerated.
+
+- **A `bun.lock` package keeps the integrity digest its lockfile declares (#2127).** The owned SBOM read
+  every package from a `bun.lock` but dropped its integrity value, so a Bun inventory carried no checksum
+  where the same dependencies from `pnpm-lock.yaml`, `package-lock.json` and `yarn.lock` did. A package
+  now carries the digest of its entry, as `SHA512` and in the CycloneDX `hashes`, the same way the other
+  npm readers do. Only a value that is base64 of a recognized algorithm's exact size counts, so a short,
+  malformed, hex or non-string value gives no checksum and the package stays in the inventory. A version
+  that sits in several slots (hoisted, nested under a workspace, or installed under an alias) carries one
+  digest when every slot that declares one agrees; a slot with no digest does not count against it. When
+  two slots declare different digests for the same algorithm the package carries none, and which slot the
+  walk meets first does not decide it. The digest is what the lockfile declares and was not checked
+  against the package contents. The owned producer is now `ownsbom/0.22.0`, so an SBOM cached under
+  0.21.0, which has no checksum on any Bun package, is regenerated.
+- **One-row table footers say “1 row”, not “1 rows” (#2182).** The shared table footer now uses the
+  singular label when one row is displayed, both alone and in the filtered-total form, which reads
+  “1 row shown · 3 total after current filters”. Plural counts and number formatting are unchanged.
 
 - **Fleet correlation docs explain how timeline references count toward the incident limit (#2138).**
   The configuration reference and the Go configuration comment described
@@ -109,10 +183,6 @@ and this project aims to adhere to [Semantic Versioning](https://semver.org/spec
   how a small detection count can reach the default cap of 100, and how suppressed assignments are
   recorded in the ledger and summarized per incident and page. It also keeps the separate
   per-detection and per-page timeline reference limits distinct from that cap.
-
-- **One-row table footers say “1 row”, not “1 rows” (#2182).** The shared table footer now uses the
-  singular label when one row is displayed, both alone and in the filtered-total form, which reads
-  “1 row shown · 3 total after current filters”. Plural counts and number formatting are unchanged.
 
 - **Scan results say which admitted languages pattern SAST actually evaluated.** A repository holding Swift,
   Dart and Objective-C files produced zero SAST findings with the engine reported complete, which read the
